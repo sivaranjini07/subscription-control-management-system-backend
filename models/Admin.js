@@ -1,9 +1,7 @@
 
 const mongoose = require('mongoose');
 
-const { Schema } = mongoose;
-
-const Admin = new Schema(
+const AdminSchema = new mongoose.Schema(
   {
     name: {
       type: String,
@@ -24,6 +22,13 @@ const Admin = new Schema(
       required: true
     },
 
+    role: {
+      type: String,
+      enum: ['ADMIN'],
+      required: true,
+      default: 'ADMIN'
+    },
+
     active: {
       type: Boolean,
       required: true,
@@ -33,4 +38,7 @@ const Admin = new Schema(
   { timestamps: true }
 );
 
-module.exports = mongoose.model('Admin', Admin);
+// Index for active admin accounts
+AdminSchema.index({ active: 1 });
+
+module.exports = mongoose.model('Admin', AdminSchema);

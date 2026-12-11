@@ -1,187 +1,133 @@
-const express = require('express');
-const mongoose = require('mongoose');
 
-const Subscription = require('../models/Subscription');
-const Plan = require('../models/Plan');
+const express = require("express");
+
+const {
+  createSubscription,
+  getMySubscriptions,
+  cancelSubscription,
+  getAllSubscriptions
+} = require("../services/subscriptionService");
 
 const {
   authMiddleware,
   allowRoles
-} = require('../middleware/authMiddleware');
+} = require("../middleware/authMiddleware");
 
 const router = express.Router();
 
-// SUBSCRIBE TO A PLAN - USER ONLY
+// =====================================
+// CREATE SUBSCRIPTION
+// POST /api/subscriptions
+// USER ONLY
+// =====================================
+
 router.post(
-  '/',
+  "/",
   authMiddleware,
-  allowRoles('USER'),
-  async (req, res) => {
+  allowRoles("USER"),
+  async (req, res, next) => {
     try {
-      const { planId } = req.body;
+      const { planId } = req.body || {};
 
       if (!planId) {
         return res.status(400).json({
-          message: 'Plan ID is required'
+          success: false,
+          message: "Plan ID is required"
         });
       }
 
-      if (!mongoose.isValidObjectId(planId)) {
-        return res.status(400).json({
-          message: 'Invalid plan ID'
-        });
-      }
+      const subscription = await createSubscription(
+        req.user.id,
+        planId
+      );
 
-      const plan = await Plan.findOne({
-        _id: planId,
-        isActive: true
-      });
-
-      if (!plan) {
-        return res.status(404).json({
-          message: 'Active plan not found'
-        });
-      }
-
-      const now = new Date();
-
-      // Check existing active subscription
-      const existingSubscription = await Subscription.findOne({
-        userId: req.user.id,
-        status: 'ACTIVE'
-      });
-
-      if (existingSubscription) {
-        if (existingSubscription.endDate > now) {
-          return res.status(409).json({
-            message: 'You already have an active subscription'
-          });
-        }
-
-        // Mark expired subscription
-        existingSubscription.status = 'EXPIRED';
-        await existingSubscription.save();
-      }
-
-      // Calculate subscription expiry date
-      const endDate = new Date(now);
-      endDate.setDate(endDate.getDate() + plan.duration);
-
-      const subscription = await Subscription.create({
-        userId: req.user.id,
-        planId: plan._id,
-        startDate: now,
-        endDate,
-        status: 'ACTIVE'
-      });
-
-      res.status(201).json({
-        message: 'Subscription created successfully',
+      return res.status(201).json({
+        success: true,
+        message: "Subscription created successfully",
         subscription
       });
-
     } catch (error) {
-      if (error.code === 11000) {
-        return res.status(409).json({
-          message: 'You already have an active subscription'
-        });
-      }
-
-      res.status(500).json({
-        message: error.message
-      });
+      next(error);
     }
   }
 );
 
-// VIEW MY SUBSCRIPTIONS - USER ONLY
-router.get(
-  '/my',
-  authMiddleware,
-  allowRoles('USER'),
-  async (req, res) => {
-    try {
-      const subscriptions = await Subscription.find({
-        userId: req.user.id
-      })
-        .populate('planId', 'planName description price duration')
-        .sort({ createdAt: -1 });
+// =====================================
+// GET MY SUBSCRIPTIONS
+// GET /api/subscriptions/my
+// USER ONLY
+// =====================================
 
-      res.status(200).json({
-        message: 'Subscriptions fetched successfully',
+router.get(
+  "/my",
+  authMiddleware,
+  allowRoles("USER"),
+  async (req, res, next) => {
+    try {
+      const subscriptions = await getMySubscriptions(
+        req.user.id
+      );
+
+      return res.status(200).json({
+        success: true,
+        message: "Your subscriptions fetched successfully",
         subscriptions
       });
-
     } catch (error) {
-      res.status(500).json({
-        message: error.message
-      });
+      next(error);
     }
   }
 );
 
-// CANCEL SUBSCRIPTION - USER ONLY
+// =====================================
+// CANCEL SUBSCRIPTION
+// PATCH /api/subscriptions/:id/cancel
+// USER ONLY
+// =====================================
+
 router.patch(
-  '/:id/cancel',
+  "/:id/cancel",
   authMiddleware,
-  allowRoles('USER'),
-  async (req, res) => {
+  allowRoles("USER"),
+  async (req, res, next) => {
     try {
-      if (!mongoose.isValidObjectId(req.params.id)) {
-        return res.status(400).json({
-          message: 'Invalid subscription ID'
-        });
-      }
+      const subscription = await cancelSubscription(
+        req.params.id,
+        req.user.id
+      );
 
-      const subscription = await Subscription.findOne({
-        _id: req.params.id,
-        userId: req.user.id,
-        status: 'ACTIVE'
-      });
-
-      if (!subscription) {
-        return res.status(404).json({
-          message: 'Active subscription not found'
-        });
-      }
-
-      subscription.status = 'CANCELLED';
-      await subscription.save();
-
-      res.status(200).json({
-        message: 'Subscription cancelled successfully',
+      return res.status(200).json({
+        success: true,
+        message: "Subscription cancelled successfully",
         subscription
       });
-
     } catch (error) {
-      res.status(500).json({
-        message: error.message
-      });
+      next(error);
     }
   }
 );
 
-// ADMIN VIEW ALL SUBSCRIPTIONS
-router.get(
-  '/admin/all',
-  authMiddleware,
-  allowRoles('ADMIN'),
-  async (req, res) => {
-    try {
-      const subscriptions = await Subscription.find()
-        .populate('userId', 'name email')
-        .populate('planId', 'planName price duration')
-        .sort({ createdAt: -1 });
+// =====================================
+// GET ALL SUBSCRIPTIONS
+// GET /api/subscriptions/admin/all
+// ADMIN ONLY
+// =====================================
 
-      res.status(200).json({
-        message: 'All subscriptions fetched successfully',
+router.get(
+  "/admin/all",
+  authMiddleware,
+  allowRoles("ADMIN"),
+  async (req, res, next) => {
+    try {
+      const subscriptions = await getAllSubscriptions();
+
+      return res.status(200).json({
+        success: true,
+        message: "All subscriptions fetched successfully",
         subscriptions
       });
-
     } catch (error) {
-      res.status(500).json({
-        message: error.message
-      });
+      next(error);
     }
   }
 );
